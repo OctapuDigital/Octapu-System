@@ -5,7 +5,7 @@
 const path = require('path');
 const { toStoredDate, formatDate, STORAGE_FORMAT } = require('../todos');
 const { parseCatalog } = require('../catalogs');
-const { TABLES, TABLE_NAMES, parseTable, records, nextId, editInventoryCsv, inventoryFigures, topReleases, recurringEstimates, monthlyReport, reportMonths } = require('../inventory');
+const { TABLES, TABLE_NAMES, parseTable, records, nextId, editInventoryCsv, inventoryFigures, topReleases, directorTransactions, recurringEstimates, monthlyReport, reportMonths } = require('../inventory');
 const { at, disk, readIfExists } = require('./context');
 const { readTentacles, readArchivedTentacleIds, tentacleTree, readDateFormat, writeFileSafely, listCatalogs, readCatalogFile } = require('./store');
 
@@ -38,21 +38,33 @@ async function readTables() {
 const withoutLinks = (text) => text.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1');
 
 // What each dropdown offers. Items are labelled with their names, so M1 reads "M1 · Sand Buns".
-// Suppliers carry their Type, as some dropdowns only offer one Type.
+// Suppliers carry their Type, as some dropdowns only offer one Type. Transactions' `types` are
+// the fixed Types, then a Director-<ID> for each director and a RevSplit-<ID> for each share.
 function choicesOf(tables, tentacles) {
-  const list = (name, idName) =>
-    records(tables[name], name).filter((r) => r[idName]).map((r) => ({ value: r[idName], label: r.Name ? `${r[idName]} · ${withoutLinks(r.Name)}` : r[idName], ...(r.Type ? { type: r.Type } : {}) }));
+  const list = (name, idName, nameOf = (r) => r.Name) =>
+    records(tables[name], name).filter((r) => r[idName]).map((r) => ({ value: r[idName], label: nameOf(r) ? `${r[idName]} · ${withoutLinks(nameOf(r))}` : r[idName], ...(r.Type ? { type: r.Type } : {}) }));
+  const directors = list('directors', 'Director ID');
+  const revshares = list('revshares', 'RevSplit ID', (r) => [r['Catalog ID'], r.Recipient].filter(Boolean).join(' · '));
+  const typeColumn = TABLES.transactions.columns.find((c) => c.name === 'Type');
+  const linked = (prefix, items) => items.map((c) => ({ value: `${prefix}-${c.value}`, label: `${prefix}-${c.label}` }));
   return {
     suppliers: list('suppliers', 'Supplier ID'),
     materials: list('materials', 'Mat ID'),
     products: list('products', 'Cat ID'),
+    directors,
+    revshares,
+    types: typeColumn.choices.map((c) => ({ value: c, label: c })).concat(linked('Director', directors), linked('RevSplit', revshares)),
     releases: tables.releases.map((r) => ({ value: r.id, label: r.title ? `${r.id} · ${withoutLinks(r.title)}` : r.id, file: r.file })),
     tentacles: tentacleTree(tentacles).map((t) => ({ value: t.id, label: `${t.id} · ${t.name}`, level: t.level })),
   };
 }
 
-// The columns a table page shows after the file's own, worked out from the transactions and
-// recipes, one value per row (null when there's nothing to work it out from).
+// The columns a table page shows after the file's own (or `before` the named one), worked out
+// from the transactions and recipes, one value per row (null when there's nothing to work it out
+// from). A `tone` colours a row's value: caution on the larger of a director's deposits and
+// withdrawals, pending on money still owed.
+const larger = (key, other) => (f) => (f[key] > f[other] ? 'caution' : null);
+const owing = (f) => (f.owed ? 'pending' : null);
 const COMPUTED = {
   materials: [
     { key: 'lastSpend', label: 'Last order', kind: 'money' },
@@ -73,6 +85,16 @@ const COMPUTED = {
   // Each line's Quantity times its material's or product's cost per unit; the page adds a
   // recipe's lines up on its total row.
   recipes: [{ key: 'lineCost', label: 'Cost', kind: 'unit' }],
+  directors: [
+    { key: 'deposited', label: 'Deposited', kind: 'money', before: 'Notes', tone: larger('deposited', 'withdrawn') },
+    { key: 'withdrawn', label: 'Withdrawn', kind: 'money', before: 'Notes', tone: larger('withdrawn', 'deposited') },
+    { key: 'owed', label: 'Total owed', kind: 'money', before: 'Notes', tone: owing },
+  ],
+  revshares: [
+    { key: 'earned', label: 'Earned', kind: 'money', before: 'Notes' },
+    { key: 'paid', label: 'Paid', kind: 'money', before: 'Notes' },
+    { key: 'owed', label: 'Owed', kind: 'money', before: 'Notes', tone: owing },
+  ],
 };
 
 // One table for its page: the file's headings and rows, the table's own columns (with kinds),
@@ -96,12 +118,22 @@ async function readInventory(name) {
     columns: table.columns,
     schema: TABLES[name].columns,
     rows: table.rows,
-    computed: computed.map(({ key, label, kind }) => ({ key, label, kind })),
-    figures: byRow.map((f) => Object.assign({ values: computed.map((c) => f[c.key]) }, f.incomplete ? { incomplete: true } : {})),
+    computed: computed.map(({ key, label, kind, before }) => Object.assign({ key, label, kind }, before ? { before } : {})),
+    figures: byRow.map((f) =>
+      Object.assign(
+        { values: computed.map((c) => f[c.key]) },
+        computed.some((c) => c.tone) ? { tones: computed.map((c) => (c.tone ? c.tone(f) : null)) } : {},
+        f.incomplete ? { incomplete: true } : {},
+      ),
+    ),
     choices: choicesOf(tables, tentacles),
     next: nextId(name, table),
     // Repeating payments due within a week (or overdue), shown faded at the top of Transactions.
     estimates: name === 'transactions' ? recurringEstimates(tables, formatDate(new Date(), STORAGE_FORMAT)) : [],
+    // Each director's transactions, by lower-case Director ID, shown when its row is opened.
+    ...(name === 'directors'
+      ? { ledgers: Object.fromEntries(records(table, name).filter((r) => r['Director ID']).map((r) => [r['Director ID'].toLowerCase(), directorTransactions(tables, r['Director ID'])])) }
+      : {}),
     dateFormat,
   };
 }
@@ -118,7 +150,10 @@ async function inventoryReport(month) {
 
 async function inventoryOverview() {
   const [tables, tentacles, dateFormat] = await Promise.all([readTables(), readTentacles(), readDateFormat()]);
-  return Object.assign(inventoryFigures(tables, tentacleTree(tentacles)), {
+  const figures = inventoryFigures(tables, tentacleTree(tentacles));
+  return Object.assign(figures, {
+    // The Directors card lists only those whose account isn't settled.
+    directors: figures.directors.filter((d) => d.owed),
     topReleases: topReleases(tables),
     dateFormat,
     files: TABLE_NAMES.map((name) => ({ name, title: TABLES[name].title, count: tables[name].rows.length })),
@@ -126,12 +161,13 @@ async function inventoryOverview() {
 }
 
 // Adds, changes or deletes a row. A date is typed in DATEFORMAT and stored as YYYY-MM-DD, and a
-// new row's Date Added is today unless one is typed.
+// new row's Date Added is today unless one is typed (an optional date, such as Expiry Date, stays blank).
 async function saveInventoryRow(body) {
   const name = body.table;
   const [tables, tentacles, format] = await Promise.all([readTables(), readTentacles(), readDateFormat()]);
   const text = await readIfExists(tablePath(name));
   const dateColumns = TABLES[name].columns.filter((c) => c.kind === 'date').map((c) => c.name);
+  const optional = new Set(TABLES[name].columns.filter((c) => c.optional).map((c) => c.name));
   const stored = (value) => {
     const v = String(value).trim();
     return !v || /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : toStoredDate(v, format);
@@ -143,7 +179,7 @@ async function saveInventoryRow(body) {
     for (const heading of dateColumns) {
       const value = stored(values[heading] || '');
       if (value === null) return badDate(heading);
-      values[heading] = value || formatDate(new Date(), STORAGE_FORMAT);
+      values[heading] = value || (optional.has(heading) ? '' : formatDate(new Date(), STORAGE_FORMAT));
     }
     edit = Object.assign({}, body, { values });
   } else if (body.action === 'update' && dateColumns.includes(body.column)) {

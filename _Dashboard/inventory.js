@@ -1,5 +1,6 @@
-// Inventory: five CSVs in an entity's _Inventory folder (suppliers, materials, products,
-// recipes and transactions), the rules for editing them, and the figures worked out from them.
+// Inventory: the CSVs in an entity's _Inventory folder (suppliers, materials, products, recipes,
+// transactions, director accounts and revenue shares), the rules for editing them, and the
+// figures worked out from them.
 // Pure text functions only; lib/inventory.js does the file work.
 'use strict';
 
@@ -16,7 +17,7 @@ const { catalogText } = require('./catalogs');
 //   release: a catalog number from any of the entity's catalogs (`tables.releases`).
 // A `shared` column is the same on every line of a group, so the page shows it once.
 //   money: GBP, + in and - out.  price: GBP, £0 or more.  quantity: + in and - out.
-//   amount: a positive quantity.
+//   amount: a positive quantity.  percent: a share from 0% to 100%, written like 50%.
 const TABLES = {
   suppliers: {
     title: 'Suppliers',
@@ -98,10 +99,46 @@ const TABLES = {
       { name: 'Tentacle', kind: 'tentacle', required: true },
       { name: 'Release', kind: 'release' },
       { name: 'Amount', kind: 'money', required: true },
-      { name: 'Type', kind: 'choice', choices: ['Material', 'Product', 'Digital', 'Monthly', 'Annual'] },
+      // Also Director-<ID> or RevSplit-<ID> (`linked`): money a director put in or took out, or
+      // a payment of a revenue share.
+      { name: 'Type', kind: 'choice', choices: ['Material', 'Product', 'Digital', 'Monthly', 'Annual'], linked: true },
       { name: 'Item', kind: 'item', by: 'Type' },
       { name: 'Quantity', kind: 'quantity' },
       { name: 'Status', kind: 'choice', choices: ['Pending', 'Approved'], required: true, fallback: 'Approved' },
+      { name: 'Notes', kind: 'text' },
+    ],
+  },
+  // A director's account: what they've put into the business and taken out, from the
+  // transaction lines whose Type is Director-<their ID>. See directorAccounts.
+  directors: {
+    title: 'Director accounts',
+    noun: 'director',
+    file: 'Directors.csv',
+    prefix: 'D',
+    width: 3,
+    columns: [
+      { name: 'Date Added', kind: 'date' },
+      { name: 'Director ID', kind: 'id' },
+      { name: 'Name', kind: 'text', required: true },
+      { name: 'Notes', kind: 'text' },
+    ],
+  },
+  // A share of one release's sales owed to someone, such as its artist, from its Date Added
+  // until its Expiry Date. It's paid by lines whose Type is RevSplit-<its ID>. See revenueShares.
+  revshares: {
+    title: 'Revenue shares',
+    noun: 'revenue share',
+    file: 'RevenueShares.csv',
+    prefix: 'RS',
+    width: 3,
+    columns: [
+      { name: 'Date Added', kind: 'date' },
+      { name: 'Expiry Date', kind: 'date', optional: true },
+      { name: 'Catalog ID', kind: 'release', required: true },
+      { name: 'RevSplit ID', kind: 'id' },
+      { name: 'Physical Share', kind: 'percent' },
+      { name: 'Digital Share', kind: 'percent' },
+      { name: 'Recipient', kind: 'text', required: true },
       { name: 'Notes', kind: 'text' },
     ],
   },
@@ -112,9 +149,20 @@ const ITEM_TABLES = { material: 'materials', product: 'products' };
 // A transaction Type that repeats, and how many months apart.
 const RECURRING = { monthly: 1, annual: 12 };
 const recurringMonths = (type) => RECURRING[String(type || '').trim().toLowerCase()] || 0;
+// A transaction Type naming a director or a revenue share, and the table it's from.
+const LINKED_TYPES = { director: 'directors', revsplit: 'revshares' };
+const LINKED_LABELS = { directors: 'Director', revshares: 'RevSplit' };
+// "Director-D001" → { table: 'directors', id: 'D001' }, or null for any other Type.
+function linkedType(value) {
+  const m = String(value || '').trim().match(/^(director|revsplit)-(.+)$/i);
+  return m ? { table: LINKED_TYPES[m[1].toLowerCase()], id: m[2].trim() } : null;
+}
+const linkedName = (table, id) => LINKED_LABELS[table] + '-' + id;
 
 const idColumn = (name) => TABLES[name].columns.find((c) => c.kind === 'id').name;
 const same = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
+// A table's rows as objects, or none when `tables` doesn't have it.
+const rowsOf = (tables, name) => (tables[name] ? records(tables[name], name) : []);
 
 // ---------- reading ----------
 
@@ -138,6 +186,12 @@ function records({ columns, rows }, name, strict = false) {
 function readNumber(value) {
   const text = String(value).trim().replace(/^([-−]?)\s*£/, '$1').replace(/,/g, '').replace(/^−/, '-');
   return /^-?(\d+\.?\d*|\.\d+)$/.test(text) ? Number(text) : null;
+}
+
+// A typed share, "50%" or "50", as a number from 0 to 100. Null if it isn't one.
+function readPercent(value) {
+  const n = readNumber(String(value).trim().replace(/%$/, ''));
+  return n === null || n < 0 || n > 100 ? null : n;
 }
 
 const typeTable = (value) => ITEM_TABLES[String(value).trim().toLowerCase()] || null;
@@ -175,6 +229,12 @@ function usesOf(name, id, tables) {
     add(count('recipes', (r) => same(r['Mat Type'], type) && same(r['Mat ID'], id)), 'recipe line using it');
     add(count('transactions', (r) => same(r.Type, type) && same(r.Item, id)), 'transaction line');
   }
+  if (name === 'directors' || name === 'revshares') {
+    add(count('transactions', (r) => {
+      const linked = linkedType(r.Type);
+      return linked && linked.table === name && same(linked.id, id);
+    }), 'transaction line');
+  }
   return found;
 }
 
@@ -184,8 +244,8 @@ const listText = (items) => (items.length > 1 ? items.slice(0, -1).join(', ') + 
 
 // The IDs each dropdown offers: suppliers, materials, products, releases and tentacles.
 function idSets(tables, tentacleIds) {
-  const ids = (name) => records(tables[name], name).map((r) => r[idColumn(name)]).filter(Boolean);
-  return { suppliers: ids('suppliers'), materials: ids('materials'), products: ids('products'), releases: (tables.releases || []).map((r) => r.id), tentacles: tentacleIds };
+  const ids = (name) => rowsOf(tables, name).map((r) => r[idColumn(name)]).filter(Boolean);
+  return { suppliers: ids('suppliers'), materials: ids('materials'), products: ids('products'), directors: ids('directors'), revshares: ids('revshares'), releases: (tables.releases || []).map((r) => r.id), tentacles: tentacleIds };
 }
 
 // A product's recipe uses another product: true if that one's recipe leads back to `catId`.
@@ -215,7 +275,12 @@ function rowError(name, row, others, tables, tentacleIds) {
       continue;
     }
     if (column.kind === 'date' && !/^\d{4}-\d{2}-\d{2}$/.test(value)) return `${column.name} needs a date.`;
-    if (column.kind === 'choice') {
+    const linked = column.linked && linkedType(value);
+    if (linked) {
+      const id = known(ids[linked.table], linked.id);
+      if (!id) return `${linked.id} isn't in ${TABLES[linked.table].title}.`;
+      value = linkedName(linked.table, id);
+    } else if (column.kind === 'choice') {
       const choice = column.choices.find((c) => same(c, value));
       if (!choice) return `${column.name} must be ${listText(column.choices.map((c) => c)).replace(/ and /, ' or ')}.`;
       value = choice;
@@ -231,6 +296,11 @@ function rowError(name, row, others, tables, tentacleIds) {
     if (column.kind === 'release') {
       if (!known(ids.releases, value)) return `${value} isn't in a catalog.`;
       value = known(ids.releases, value);
+    }
+    if (column.kind === 'percent') {
+      const n = readPercent(value);
+      if (n === null) return `${column.name} needs a share from 0% to 100%, such as 50%.`;
+      value = n + '%';
     }
     if (['money', 'price', 'quantity', 'amount'].includes(column.kind)) {
       const n = readNumber(value);
@@ -249,6 +319,8 @@ function rowError(name, row, others, tables, tentacleIds) {
   if (name === 'transactions' && recurringMonths(row.Type)) {
     if (row.Item || row.Quantity) return `A ${row.Type} line has no Item or Quantity.`;
     if ('Notes' in row && !row.Notes) return `Name a ${row.Type} line in its Notes, such as Studio rent.`;
+  } else if (name === 'transactions' && linkedType(row.Type)) {
+    if (row.Item || row.Quantity) return `A ${row.Type} line has no Item or Quantity.`;
   } else if (name === 'transactions' && same(row.Type || '', 'digital')) {
     if (row.Item || row.Quantity) return 'A Digital line has no Item or Quantity. Choose its Release instead.';
   } else if (item && item.name in row) {
@@ -267,6 +339,7 @@ function rowError(name, row, others, tables, tentacleIds) {
   const id = row[idName];
   if (!id) return `${idName} can't be empty.`;
   if (!TABLES[name].grouped && others.some((r) => same(r[idName], id))) return `${id} is already in ${TABLES[name].title}.`;
+  if (name === 'revshares' && row['Expiry Date'] && row['Date Added'] && row['Expiry Date'] < row['Date Added']) return 'The Expiry Date is before the Date Added.';
   if (name === 'recipes') {
     const lines = others.filter((r) => same(r['Recipe ID'], id));
     if (lines.some((r) => !same(r['Cat ID'], row['Cat ID']))) return `${id} is the recipe for ${lines[0]['Cat ID']}.`;
@@ -516,17 +589,116 @@ function inventoryFigures(tables, tree, today = new Date()) {
           ),
         })
       : null;
-  return { totals: money(lines), tentacles, materials, products, recipes: recipeLines, history };
+  const directors = directorAccounts(tables, lines);
+  const revshares = revenueShares(tables, lines);
+  return { totals: withOwed(money(lines), directors, revshares), tentacles, materials, products, recipes: recipeLines, history, directors, revshares };
+}
+
+// Rounded to the penny, never -0, so an empty sum shows as £0.
+const pennies = (n) => Math.round(n * 100) / 100 || 0;
+// Transaction lines with their amounts read, for the functions below when not given them.
+const amountsOf = (tables) => rowsOf(tables, 'transactions').map((r) => Object.assign(r, { amount: readNumber(r.Amount), quantity: readNumber(r.Quantity) }));
+const linkedTo = (table, id) => (r) => {
+  const linked = linkedType(r.Type);
+  return Boolean(linked) && linked.table === table && same(linked.id, id);
+};
+
+// Each director's account, one per row of Directors.csv, from the Approved Director-<ID> lines:
+// money they put in (deposited), money they took out (withdrawn, as a positive figure), and what
+// the business owes them (owed: deposited less withdrawn, negative when they owe the business).
+function directorAccounts(tables, lines = amountsOf(tables)) {
+  return rowsOf(tables, 'directors').map((d) => {
+    const own = lines.filter((r) => approved(r) && r.amount !== null && linkedTo('directors', d['Director ID'])(r));
+    const deposited = pennies(sum(own.filter((r) => r.amount > 0).map((r) => r.amount)));
+    const withdrawn = pennies(-sum(own.filter((r) => r.amount < 0).map((r) => r.amount)));
+    return { id: d['Director ID'], name: d.Name, deposited, withdrawn, owed: pennies(deposited - withdrawn) };
+  });
+}
+
+// Every transaction with a line for the director (its Director-<ID> Type), with all of that
+// transaction's lines, newest first, for the Director accounts page. Pending ones too, as each
+// line's Status shows. `own` marks the director's own lines.
+function directorTransactions(tables, id) {
+  const lines = rowsOf(tables, 'transactions');
+  const keyOf = (r) => String(r['Transaction ID']).trim().toLowerCase();
+  const isOwn = linkedTo('directors', id);
+  const ids = new Set(lines.filter((r) => keyOf(r) && isOwn(r)).map(keyOf));
+  const groups = new Map();
+  lines.filter((r) => ids.has(keyOf(r))).forEach((r) => {
+    if (!groups.has(keyOf(r))) groups.set(keyOf(r), []);
+    groups.get(keyOf(r)).push(Object.assign({}, r, { own: isOwn(r) }));
+  });
+  return [...groups.values()]
+    .map((group) => ({ id: group[0]['Transaction ID'], date: group[0]['Date Added'], lines: group }))
+    .sort((a, b) => String(b.date).localeCompare(String(a.date)));
+}
+
+// What each revenue share has earned, been paid and is still owed, one per row of
+// RevenueShares.csv. Only Approved lines count.
+//   Earned: every sale of its release, from its Date Added to its Expiry Date, less that sale's
+//   part of its order's costs, times the share: Physical for a Product line, Digital for a
+//   Digital one. An order is the lines with one Transaction ID; its costs are its money-out
+//   lines with no Release and no Type (postage, card fees), shared between its sales by amount.
+//   So a £10 CD with £2 postage and £0.50 fees, at 50%, earns £3.75.
+//   Paid: the money out on its RevSplit-<ID> lines, as a positive figure. Owed: earned less paid.
+function revenueShares(tables, lines = amountsOf(tables)) {
+  const shares = rowsOf(tables, 'revshares');
+  if (!shares.length) return [];
+  const ok = lines.filter((r) => approved(r) && r.amount !== null);
+  // A sale: money in on a Product line with stock going out, or on a Digital line. It's for its
+  // Release or, without one, a product's Item, as on Top releases.
+  const kindOf = (r) => (r.amount > 0 && same(r.Type, 'product') && r.quantity < 0 ? 'physical' : r.amount > 0 && same(r.Type, 'digital') ? 'digital' : null);
+  const sales = [];
+  const orders = new Map();
+  ok.forEach((r) => {
+    const key = String(r['Transaction ID']).toLowerCase();
+    if (!orders.has(key)) orders.set(key, []);
+    orders.get(key).push(r);
+  });
+  for (const order of orders.values()) {
+    const sold = order.filter((r) => kindOf(r) && (r.Release || r.Item));
+    if (!sold.length) continue;
+    const costs = -sum(order.filter((r) => r.amount < 0 && !r.Release && !String(r.Type || '').trim()).map((r) => r.amount));
+    const income = sum(sold.map((r) => r.amount));
+    sold.forEach((r) => sales.push({ release: r.Release || r.Item, kind: kindOf(r), date: r['Date Added'], net: r.amount - (costs * r.amount) / income }));
+  }
+  return shares.map((s) => {
+    const share = { physical: readPercent(s['Physical Share'] || '0') || 0, digital: readPercent(s['Digital Share'] || '0') || 0 };
+    const counted = sales.filter((sale) => same(sale.release, s['Catalog ID']) && (!s['Date Added'] || sale.date >= s['Date Added']) && (!s['Expiry Date'] || sale.date <= s['Expiry Date']));
+    const earned = pennies(sum(counted.map((sale) => (sale.net * share[sale.kind]) / 100)));
+    const paid = pennies(-sum(ok.filter(linkedTo('revshares', s['RevSplit ID'])).map((r) => r.amount)));
+    return { id: s['RevSplit ID'], release: s['Catalog ID'], recipient: s.Recipient, earned, paid, owed: pennies(earned - paid) };
+  });
+}
+
+// The money totals with what's owed added to the pending figures: a director the business owes,
+// or a revenue share not yet paid, is money still to go out; a director who owes the business,
+// or a share paid too much, money still to come in. `owed` says how much of each came from where.
+function withOwed(totals, directors, revshares) {
+  const owedIn = (list) => pennies(-sum(list.filter((x) => x.owed < 0).map((x) => x.owed)));
+  const owedOut = (list) => pennies(sum(list.filter((x) => x.owed > 0).map((x) => x.owed)));
+  const owed = { directorsIn: owedIn(directors), directorsOut: owedOut(directors), sharesIn: owedIn(revshares), sharesOut: owedOut(revshares) };
+  return Object.assign({}, totals, {
+    pendingIn: pennies(totals.pendingIn + owed.directorsIn + owed.sharesIn),
+    pendingOut: pennies(totals.pendingOut + owed.directorsOut + owed.sharesOut),
+    owed,
+  });
 }
 
 // The releases that have made the most from sales, best first, from Approved lines with money in:
 //   physical: a Product line with stock going out. It's for the line's Release or, without one,
 //   its Item when the product's Cat ID is also a catalog number.
 //   digital: a Digital line with a Release.
-// Releases with no sales, and any not in a catalog (`tables.releases`), are left out.
+// Releases with no sales, and any not in a catalog (`tables.releases`), are left out. `shares` is
+// what its revenue shares have been paid and are still owed, added up.
 const TOP_RELEASES = 3;
+// A release's revenue shares added up, as { shares: { paid, owed } }, or nothing without any.
+function sharesOf(shares, id) {
+  const own = shares.filter((s) => same(s.release, id));
+  return own.length ? { shares: { paid: pennies(sum(own.map((s) => s.paid))), owed: pennies(sum(own.map((s) => s.owed))) } } : {};
+}
 function topReleases(tables, count = TOP_RELEASES) {
-  const pennies = (n) => Math.round(n * 100) / 100;
+  const shares = revenueShares(tables);
   const paid = records(tables.transactions, 'transactions')
     .map((r) => Object.assign(r, { amount: readNumber(r.Amount), quantity: readNumber(r.Quantity) }))
     .filter((r) => approved(r) && r.amount > 0);
@@ -541,7 +713,7 @@ function topReleases(tables, count = TOP_RELEASES) {
         digital: { sales: downloads.length, income: income(downloads) },
         physical: { sold: -sum(discs.map((r) => r.quantity)) || 0, income: income(discs) },
         total: income(discs.concat(downloads)),
-      });
+      }, sharesOf(shares, release.id));
     })
     .filter((r) => r.total > 0)
     .sort((a, b) => b.total - a.total)
@@ -928,6 +1100,7 @@ function fixHeadings(text, name) {
 function rowProblems(tables, tentacleIds) {
   const problems = Object.fromEntries(TABLE_NAMES.map((n) => [n, []]));
   for (const name of TABLE_NAMES) {
+    if (!tables[name]) continue;
     const all = records(tables[name], name, true);
     const idName = idColumn(name);
     if (!TABLES[name].grouped) {
@@ -966,6 +1139,11 @@ module.exports = {
   editInventoryCsv,
   inventoryFigures,
   topReleases,
+  directorAccounts,
+  directorTransactions,
+  revenueShares,
+  linkedType,
+  readPercent,
   monthlyReport,
   reportMonths,
   recurringSeries,

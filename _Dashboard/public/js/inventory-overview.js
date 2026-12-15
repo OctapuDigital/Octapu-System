@@ -86,12 +86,51 @@
           cell(sales(r.digital.income, r.digital.sales, r.digital.sales === 1 ? 'sale' : 'sales'), true),
           cell(sales(r.physical.income, r.physical.sold, 'sold'), true),
           cell(escapeHtml(money(r.total)), true),
+          cell(sharesHtml(r.shares), true),
         ].join(''),
       })
     );
     return component('inventory-top-releases', {
-      table: table([['Release'], ['Title'], ['Digital sales', true], ['Physical sales', true], ['Total income', true]], rows, 'No release has sold anything yet.'),
+      table: table([['Release'], ['Title'], ['Digital sales', true], ['Physical sales', true], ['Total income', true], ['Revenue shares', true]], rows, 'No release has sold anything yet.'),
     });
+  }
+
+  // A release's revenue shares: what's been paid out, as money out, and what's still owed in the
+  // caution colour. A dash when it has none.
+  function sharesHtml(shares) {
+    if (!shares) return '—';
+    const paid = component('inventory-money', { text: money(shares.paid ? -shares.paid : 0), out: shares.paid > 0 });
+    return paid + (shares.owed ? component('inventory-share-owed', { text: '(' + money(shares.owed) + ' pending)' }) : '');
+  }
+
+  // Directors whose accounts aren't settled: what they've put in and taken out, and what the
+  // business owes them (or, below £0, they owe it) in the pending colour. Nothing when all are.
+  function directorsTable(directors) {
+    if (!directors.length) return '';
+    const rows = directors.map((d) =>
+      component('inventory-row', {
+        cells: [
+          cell(component('inventory-ref', { id: d.id, ink: INKS.directors, href: 'inventory.html?table=directors&id=' + encodeURIComponent(d.id) })),
+          cell(md.inline(d.name)),
+          cell(escapeHtml(money(d.deposited)), true),
+          cell(component('inventory-money', { text: money(d.withdrawn ? -d.withdrawn : 0), out: d.withdrawn > 0 }), true),
+          cell(component('inventory-owed', { text: money(d.owed) }), true, d.owed > 0 ? 'The business owes this director' : 'This director owes the business'),
+        ].join(''),
+      })
+    );
+    return component('inventory-directors', { table: table([['Director'], ['Name'], ['Deposited', true], ['Withdrawn', true], ['Total owed', true]], rows, '') });
+  }
+
+  // Which part of the pending totals is money owed to or by directors and revenue shares.
+  function owedNote(owed) {
+    if (!owed) return '';
+    const parts = [
+      [owed.directorsOut, 'owed to directors'],
+      [owed.directorsIn, 'owed by directors'],
+      [owed.sharesOut, 'owed in revenue shares'],
+      [owed.sharesIn, 'overpaid in revenue shares'],
+    ].filter(([n]) => n);
+    return parts.length ? 'Pending includes ' + parts.map(([n, what]) => money(n) + ' ' + what).join(', ') + '.' : '';
   }
 
   // ---------- health over time ----------
@@ -440,6 +479,8 @@
         tentacleRows(data.tentacles),
         'No tentacles yet.'
       ),
+      owedNote: owedNote(t.owed),
+      directors: directorsTable(data.directors || []),
       releases: releasesTable(data.topReleases),
       products: table(
         [['Cat ID'], ['Name'], ['Tentacle'], ['Cost per unit', true], ['Produced', true], ['Sold', true], ['Stock', true], ['On order', true], ['Material spend', true], ['Income', true], ['Profit', true]],

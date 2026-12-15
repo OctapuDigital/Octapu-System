@@ -3,7 +3,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { parseTable, nextId, editInventoryCsv, inventoryFigures, topReleases, recurringEstimates, monthlyReport, reportMonths, headingProblems, fixHeadings, rowProblems } = require('../inventory');
+const { parseTable, nextId, editInventoryCsv, inventoryFigures, topReleases, directorAccounts, directorTransactions, revenueShares, recurringEstimates, monthlyReport, reportMonths, headingProblems, fixHeadings, rowProblems } = require('../inventory');
 const { formatMoney, formatQuantity, inventoryView, stockWarning } = require('../public/js/rules');
 
 const FILES = {
@@ -452,4 +452,91 @@ test('a Digital line has no item or quantity, and a Release must be in a catalog
   assert.ok(update('Notes', 'Changed').text.includes('RLC001,4.50,Digital,,,Approved,Changed'));
   assert.match(update('Release', 'CAT9').error, /isn't in a catalog/);
   assert.ok(rowProblems(gone, TENTACLES).transactions.some((p) => /TRA0005.*RLC001 isn't in a catalog/.test(p)));
+});
+
+// ---------- director accounts and revenue shares ----------
+
+const HEAD = 'Date Added,Transaction ID,Supplier ID,Tentacle,Release,Amount,Type,Item,Quantity,Status,Notes\r\n';
+const OWING = Object.assign({}, FILES, {
+  directors: 'Date Added,Director ID,Name,Notes\r\n2026-01-01,D001,Quacken,\r\n2026-01-01,D002,Squid,\r\n',
+  revshares:
+    'Date Added,Expiry Date,Catalog ID,RevSplit ID,Physical Share,Digital Share,Recipient,Notes\r\n' +
+    '2026-08-01,,CAT9,RS001,50%,60%,Band,\r\n' +
+    '2026-08-01,2026-08-31,RLC001,RS002,25%,0%,Other band,\r\n',
+  transactions:
+    HEAD +
+    // A £10 CD with £2 postage and £0.50 fees.
+    '2026-08-02,TRA0001,,LABEL,CAT9,10.00,Product,RLC002,-1,Approved,CD\r\n' +
+    '2026-08-02,TRA0001,,LABEL,,-2.00,,,,Approved,Postage\r\n' +
+    '2026-08-02,TRA0001,,LABEL,,-0.50,,,,Approved,Fees\r\n' +
+    // Two releases in one order: the £1 fee is split £0.75 / £0.25.
+    '2026-08-03,TRA0002,,LABEL,CAT9,6.00,Digital,,,Approved,\r\n' +
+    '2026-08-03,TRA0002,,LABEL,RLC001,2.00,Digital,,,Approved,\r\n' +
+    '2026-08-03,TRA0002,,LABEL,,-1.00,,,,Approved,Fees\r\n' +
+    // Before RS001 started, after RS002 ended, and not yet paid: none count.
+    '2026-07-01,TRA0003,,LABEL,CAT9,50.00,Product,RLC002,-1,Approved,Too early\r\n' +
+    '2026-09-01,TRA0004,,LABEL,RLC001,40.00,Product,RLC001,-4,Approved,Too late\r\n' +
+    '2026-08-05,TRA0005,,LABEL,CAT9,90.00,Product,RLC002,-1,Pending,Not paid\r\n' +
+    // Payments.
+    '2026-08-10,TRA0006,,LABEL,,-4.00,RevSplit-RS001,,,Approved,Band paid\r\n' +
+    '2026-08-11,TRA0007,,LABEL,,500.00,Director-D001,,,Approved,Loan\r\n' +
+    '2026-08-12,TRA0008,,LABEL,,-200.00,Director-D001,,,Approved,Part repaid\r\n' +
+    '2026-08-12,TRA0009,,LABEL,,-30.00,Director-D002,,,Approved,Expenses advance\r\n',
+});
+
+test('revenue shares: sales less their part of the order costs, times the share', () => {
+  const [band, other] = revenueShares(withReleases(OWING));
+  // £3.75 from the CD (50% of £7.50) and £3.15 from the download (60% of £5.25).
+  assert.deepEqual(band, { id: 'RS001', release: 'CAT9', recipient: 'Band', earned: 6.9, paid: 4, owed: 2.9 });
+  // Only the physical share counts, and the late sale is past its Expiry Date.
+  assert.deepEqual(other, { id: 'RS002', release: 'RLC001', recipient: 'Other band', earned: 0, paid: 0, owed: 0 });
+  const later = Object.assign({}, OWING, { revshares: OWING.revshares.replace('2026-08-31,RLC001,RS002,25%,0%', '2026-09-30,RLC001,RS002,25%,0%') });
+  assert.equal(revenueShares(withReleases(later))[1].earned, 10);
+});
+
+test('director accounts and money owed count towards pending', () => {
+  const all = withReleases(OWING);
+  assert.deepEqual(directorAccounts(all), [
+    { id: 'D001', name: 'Quacken', deposited: 500, withdrawn: 200, owed: 300 },
+    { id: 'D002', name: 'Squid', deposited: 0, withdrawn: 30, owed: -30 },
+  ]);
+  const { totals } = inventoryFigures(all, TREE, new Date(2026, 8, 15));
+  assert.deepEqual(totals.owed, { directorsIn: 30, directorsOut: 300, sharesIn: 0, sharesOut: 2.9 });
+  assert.equal(totals.pendingIn, pennyOf(90 + 30));
+  assert.equal(totals.pendingOut, pennyOf(300 + 2.9));
+  const top = topReleases(all);
+  assert.deepEqual(top.find((r) => r.id === 'CAT9').shares, { paid: 4, owed: 2.9 });
+});
+const pennyOf = (n) => Math.round(n * 100) / 100;
+
+test('Director- and RevSplit- types name a real row and take no item', () => {
+  const all = withReleases(OWING);
+  const add = (values) => editInventoryCsv(OWING.transactions, 'transactions', { action: 'add', values: Object.assign({ Tentacle: 'LABEL', Amount: '-5' }, values) }, all, TENTACLES);
+  assert.ok(add({ Type: 'director-d001' }).text.includes(',-5.00,Director-D001,,,Approved,'));
+  assert.ok(add({ Type: 'REVSPLIT-rs002' }).text.includes(',-5.00,RevSplit-RS002,,,Approved,'));
+  assert.match(add({ Type: 'Director-D009' }).error, /D009 isn't in Director accounts/);
+  assert.match(add({ Type: 'Director-D001', Item: 'RLC001', Quantity: '1' }).error, /no Item or Quantity/);
+  // A director or share that's been paid can't be deleted.
+  const del = (name, index, id) => editInventoryCsv(OWING[name], name, { action: 'delete', index, id }, all, TENTACLES);
+  assert.ok(del('directors', 0, 'D001').error);
+  assert.ok(del('revshares', 0, 'RS001').error);
+});
+
+test('shares are percentages from 0 to 100, and expiry comes after the start', () => {
+  const all = withReleases(OWING);
+  const add = (values) => editInventoryCsv(OWING.revshares, 'revshares', { action: 'add', values: Object.assign({ 'Date Added': '2026-09-01', 'Catalog ID': 'cat9', Recipient: 'X' }, values) }, all, TENTACLES);
+  assert.ok(add({ 'Physical Share': '50', 'Digital Share': '12.5%' }).text.endsWith('2026-09-01,,CAT9,RS003,50%,12.5%,X,\r\n'));
+  assert.match(add({ 'Physical Share': '150%' }).error, /0% to 100%/);
+  assert.match(add({ 'Expiry Date': '2026-08-01' }).error, /Expiry Date/);
+  assert.match(add({ 'Catalog ID': 'NOPE' }).error, /isn't in a catalog/);
+});
+
+test("a director's transactions: every line of each, newest first", () => {
+  const files = Object.assign({}, OWING, {
+    transactions: OWING.transactions + '2026-08-12,TRA0008,,LABEL,,-0.35,,,,Approved,Bank fee\r\n' + '2026-08-20,TRA0010,,LABEL,,-10.00,Director-D001,,,Pending,Not yet\r\n',
+  });
+  const found = directorTransactions(withReleases(files), 'd001');
+  assert.deepEqual(found.map((t) => t.id), ['TRA0010', 'TRA0008', 'TRA0007']);
+  assert.deepEqual(found[1].lines.map((l) => [l.Notes, l.own]), [['Part repaid', true], ['Bank fee', false]]);
+  assert.deepEqual(directorTransactions(withReleases(files), 'D009'), []);
 });
