@@ -2,6 +2,15 @@
 
 The broad changes in each version, newest first. The Help Guide and the README describe everything in full.
 
+## 0.11.0
+
+Released 2026-12-15
+
+- **Director accounts:** a new Finances page for money a director lends the business or takes out. Record it on Transactions with the Type `Director-D001`, and see what each has deposited, withdrawn and is still owed. Click a director to list their transactions.
+- **Revenue shares:** a new page for the share of a release's sales owed to an artist or anyone else, with separate physical and digital percentages and optional start and end dates. Earned is worked out from each sale less its postage and fees, and payments are recorded with the Type `RevSplit-RS001`.
+- **Pending money:** what's still owed to or by directors and in revenue shares is added to the Financial Overview's pending totals, with a new Directors table and a Revenue shares column in Top releases.
+- **Transactions:** a transaction whose lines cancel each other out shows the money that went through it in orange, rather than a blank total.
+
 ## 0.10.1
 
 Released 2026-12-07

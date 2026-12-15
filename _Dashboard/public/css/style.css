@@ -3911,6 +3911,12 @@ a.home-stat:hover {
 .ink-transaction {
   --ink: var(--accent);
 }
+.ink-director {
+  --ink: var(--complete);
+}
+.ink-revshare {
+  --ink: color-mix(in srgb, var(--project) 50%, var(--tentacle));
+}
 .inventory-id.ink,
 .inventory-ref-id.ink {
   color: var(--ink);
@@ -3958,6 +3964,20 @@ a.inventory-tentacle:hover {
 .inventory-stock.is-none {
   color: var(--alert);
 }
+/* Director accounts and revenue shares: the larger of deposits and withdrawals, and money
+   still owed. */
+.label-table .inventory-figure.is-caution,
+.inventory-share-owed {
+  color: var(--caution);
+}
+.label-table .inventory-figure.is-pending,
+.inventory-owed {
+  color: var(--pending);
+}
+.inventory-share-owed {
+  font-size: 0.85em;
+  white-space: nowrap;
+}
 .inventory-id {
   white-space: nowrap;
 }
@@ -3979,6 +3999,19 @@ a.inventory-tentacle:hover {
 }
 .label-table tr.inventory-total-row.is-expanded td {
   font-weight: 600;
+}
+/* A director's transactions, opened under their row: set in and shaded, with their own lines
+   at full strength and the transactions' other lines (fees, postage) softer. */
+.label-table tr.inventory-ledger > td {
+  padding: 4px 0 12px 28px;
+  background: color-mix(in srgb, var(--text) 3%, transparent);
+}
+.label-table .inventory-ledger-table {
+  width: 100%;
+  font-size: 0.9em;
+}
+.inventory-ledger-table tr:not(.is-own) td {
+  color: var(--text-soft);
 }
 /* The arrow sits in the gap before the ID, so IDs line up with single-line transactions'. */
 .inventory-total-toggle {
@@ -4020,6 +4053,10 @@ a.inventory-tentacle:hover {
 /* Money in on a transaction, so it reads as clearly as money out. */
 .inventory-money.is-in {
   color: var(--complete);
+}
+/* A transaction that breaks even: the money that went through it, not income. */
+.inventory-money.is-even {
+  color: var(--pending);
 }
 /* A profit's share of the sale price, quieter than the profit itself. */
 .inventory-margin {

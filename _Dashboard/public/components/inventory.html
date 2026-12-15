@@ -16,7 +16,7 @@
 
 <template name="inventory-link"><a class="md-link" href="{{href}}" target="_blank" rel="noopener">{{label}}</a></template>
 
-<template name="inventory-money"><span class="inventory-money{{#if out}} is-out{{/if}}{{#if in}} is-in{{/if}}{{#if health}} is-health{{/if}}">{{text}}</span></template>
+<template name="inventory-money"><span class="inventory-money{{#if out}} is-out{{/if}}{{#if in}} is-in{{/if}}{{#if health}} is-health{{/if}}{{#if even}} is-even{{/if}}"{{#if title}} title="{{title}}"{{/if}}>{{text}}</span></template>
 
 <template name="inventory-status"><span class="inventory-status is-{{{state}}}">{{text}}</span></template>
 
@@ -43,6 +43,11 @@
 <template name="inventory-total-note">{{#if note}}{{{note}}} {{/if}}<span class="inventory-total-more">{{text}}</span></template>
 
 <!-- A new row being typed in. A new line's ID is its group's, so it isn't a field. -->
+<!-- Under an opened director: every transaction with a line for them, all its lines. -->
+<template name="inventory-ledger"><tr class="inventory-ledger"><td colspan="{{span}}"><table class="label-table inventory-ledger-table"><thead><tr>{{{head}}}</tr></thead><tbody>{{{rows}}}</tbody></table></td></tr></template>
+
+<template name="inventory-ledger-line"><tr{{#if className}} class="{{{className}}}"{{/if}}>{{{cells}}}</tr></template>
+
 <template name="inventory-new-row"><tr class="catalog-new-row">{{{cells}}}<td></td></tr></template>
 
 <template name="inventory-new-cell"><td>{{{field}}}</td></template>
@@ -100,9 +105,11 @@
     <dl class="facts">{{{facts}}}</dl>
     <div class="inventory-health" data-health-chart></div>
     <p class="inventory-note">Approved lines only. Pending lines are shown under each total.</p>
+    {{#if owedNote}}<p class="inventory-note">{{owedNote}}</p>{{/if}}
   </section>
   <div class="section-row"><h2 class="section-title">Tentacles</h2></div>
   {{{tentacles}}}
+  {{{directors}}}
   {{{releases}}}
   <div class="section-row"><h2 class="section-title">Products</h2></div>
   {{{products}}}
@@ -112,6 +119,18 @@
   <div class="section-row"><h2 class="section-title">Top releases</h2></div>
   {{{table}}}
 </template>
+
+<!-- Directors whose accounts aren't settled, on the Financial Overview. -->
+<template name="inventory-directors">
+  <div class="section-row"><h2 class="section-title">Directors</h2></div>
+  {{{table}}}
+</template>
+
+<!-- Money still owed: a director's account, in the pending colour. -->
+<template name="inventory-owed"><span class="inventory-owed">{{text}}</span></template>
+
+<!-- A release's revenue shares still to pay, after what's been paid. -->
+<template name="inventory-share-owed"> <span class="inventory-share-owed">{{text}}</span></template>
 
 <template name="inventory-sales-count"> <span class="inventory-margin">{{text}}</span></template>
 

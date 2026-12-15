@@ -17,9 +17,9 @@
   const same = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
   const ITEM_TABLES = { material: 'materials', product: 'products' };
   const INKS = rules.INVENTORY_INKS;
-  // A supplier, product or material links to its row on its own page; anything else, or a row
-  // on this page, isn't a link.
-  const LINKED_TABLES = ['suppliers', 'products', 'materials'];
+  // A supplier, product, material, director or revenue share links to its row on its own page;
+  // anything else, or a row on this page, isn't a link.
+  const LINKED_TABLES = ['suppliers', 'products', 'materials', 'directors', 'revshares'];
   const rowHref = (table, id) => (LINKED_TABLES.includes(table) && table !== tableName ? 'inventory.html?table=' + table + '&id=' + encodeURIComponent(id) : '');
   const isStoredDate = (value) => /^\d{4}-\d{2}-\d{2}$/.test(value);
   const readNumber = (value) => {
@@ -60,6 +60,8 @@
     products: { sorts: ['Date Added'], search: ['Name'] },
     recipes: { sorts: ['Date Added'], collapse: true },
     transactions: { sorts: ['Date Added'], toggles: true, collapse: true },
+    directors: { sorts: ['Date Added', 'Director ID'], search: ['Name'] },
+    revshares: { sorts: ['Date Added', 'RevSplit ID', 'Catalog ID'], search: ['Recipient'] },
   };
   const PAGE_SIZE = 50;
   // The Transactions toggles, in their groups. Each kind says whether a line is one of them.
@@ -73,6 +75,8 @@
       ['products', 'Products', (r) => same(r.Type, 'product')],
       ['digital', 'Digital', (r) => same(r.Type, 'digital')],
       ['recurring', 'Recurring', (r) => same(r.Type, 'monthly') || same(r.Type, 'annual')],
+      ['directors', 'Directors', (r) => (linkedType(r.Type) || {}).table === 'directors'],
+      ['revshares', 'Rev shares', (r) => (linkedType(r.Type) || {}).table === 'revshares'],
       ['other', 'Other', (r) => !String(r.Type || '').trim()],
     ],
     [
@@ -161,6 +165,7 @@
     const column = columnOf(heading);
     if (!value) return '';
     if ((['id', 'date', 'tentacle'].includes(column.kind) || column.shared) && data.grouped && !always && !firstLines.has(index)) return '';
+    if (column.kind === 'id' && data.ledgers) return component('inventory-total-id', { id: value, expanded: opened.has(value.trim().toLowerCase()), ink: INKS[tableName] });
     if (column.kind === 'id') return component('inventory-id', { id: value, ink: INKS[tableName] });
     if (column.kind === 'date') return isStoredDate(value) ? md.inline(displayDate(value)) : md.inline(value);
     if (column.kind === 'links')
@@ -194,17 +199,38 @@
       return n === null ? md.inline(value) : escapeHtml(rules.formatQuantity(n));
     }
     if (column.name === 'Status') return component('inventory-status', { state: value.toLowerCase(), text: value });
+    // A Director-<ID> or RevSplit-<ID> Type links to that director's or share's row.
+    const linked = column.linked && linkedType(value);
+    if (linked) {
+      const known = (data.choices[linked.table] || []).find((o) => same(o.value, linked.id));
+      return component('inventory-ref', { id: value, title: known ? known.label : '', ink: INKS[linked.table], href: known ? rowHref(linked.table, known.value) : '' });
+    }
     return md.inline(value);
+  }
+  // "Director-D001" → { table: 'directors', id: 'D001' }, as inventory.js linkedType on the server.
+  const LINKED_TYPES = { director: 'directors', revsplit: 'revshares' };
+  function linkedType(value) {
+    const m = String(value || '').trim().match(/^(director|revsplit)-(.+)$/i);
+    return m ? { table: LINKED_TYPES[m[1].toLowerCase()], id: m[2].trim() } : null;
   }
 
   // A transaction's Amount: money in in the complete colour, money out in the alert colour, and
   // nothing at all for £0, as a line with no money (such as stock moved) has nothing to show.
   const moneyHtml = (n) => (Math.abs(n) < 0.005 ? '' : component('inventory-money', { text: rules.formatMoney(n), out: n < 0, in: n > 0 }));
+  // A transaction whose lines cancel out, such as money passed straight on, makes nothing, but
+  // its total row shows the money that went through it, in the pending colour, so it doesn't
+  // read as income. Blank when no line has any money.
+  function evenHtml(amounts) {
+    const through = Math.round(amounts.filter((n) => n > 0).reduce((a, b) => a + b, 0) * 100) / 100;
+    if (!through) return '';
+    return component('inventory-money', { text: rules.formatMoney(through), even: true, title: 'Breaks even: ' + rules.formatMoney(through) + ' in and out, so £0 overall' });
+  }
 
   // A worked-out value. A profit is in the alert colour when the sale loses money, with its share
   // of the sale price in brackets, and like the cost per unit it's marked when something in the
   // recipe has no cost yet.
-  // `warning` colours a stock figure: 'low' (caution) or 'none' (alert), from rules.js stockWarning.
+  // `warning` colours a stock figure: 'low' (caution) or 'none' (alert), from rules.js stockWarning,
+  // and the server's `tone` a director's or share's money: 'caution' or 'pending'.
   function figureHtml(kind, value, incomplete, row, warning = '') {
     if (value === null || value === undefined) return component('inventory-figure', { text: '—', warning, title: WARNING_NOTES[warning] || '' });
     const text = kind === 'quantity' ? rules.formatQuantity(value) : rules.formatMoney(value, kind === 'unit');
@@ -226,10 +252,27 @@
     const at = data.computed.findIndex((c) => c.key === key);
     return at === -1 || !data.figures[index] ? null : data.figures[index].values[at];
   };
-  // Stock, Available to produce and On order share their row's warning.
+  // Stock, Available to produce and On order share their row's warning. Other figures may have
+  // a tone from the server.
   const STOCK_KEYS = ['stock', 'available', 'onOrder'];
-  const warningOf = (index, column) =>
-    STOCK_KEYS.includes(column.key) ? rules.stockWarning({ stock: figureOf(index, 'stock'), available: figureOf(index, 'available'), onOrder: figureOf(index, 'onOrder') }) : '';
+  const warningOf = (index, column) => {
+    if (STOCK_KEYS.includes(column.key)) return rules.stockWarning({ stock: figureOf(index, 'stock'), available: figureOf(index, 'available'), onOrder: figureOf(index, 'onOrder') });
+    const f = data.figures[index];
+    return (f && f.tones && f.tones[data.computed.indexOf(column)]) || '';
+  };
+
+  // A row's cells in page order: the file's own, with each worked-out column in front of the
+  // heading its `before` names (when the file has it), the rest after them.
+  function inOrder(fileCells, figureCells) {
+    const placed = (c) => c.before && at(c.before) !== -1;
+    const cells = [];
+    data.columns.forEach((heading, i) => {
+      data.computed.forEach((c, n) => placed(c) && same(c.before, heading) && cells.push(figureCells[n]));
+      cells.push(fileCells[i]);
+    });
+    data.computed.forEach((c, n) => !placed(c) && cells.push(figureCells[n]));
+    return cells.join('');
+  }
 
   // A heading: a sort button, a search box, or just its name.
   function headHtml(label) {
@@ -269,7 +312,7 @@
           })
         : '') +
       component('catalog-table', {
-        head: columns.map(headHtml).join('') + computed.map((c) => component('inventory-figure-head', { label: c.label })).join(''),
+        head: inOrder(columns.map(headHtml), computed.map((c) => component('inventory-figure-head', { label: c.label }))),
         rows: '',
       }) +
       component('inventory-pager-slot');
@@ -308,7 +351,7 @@
     const statuses = [...new Set(records.map((r) => String(r.Status || 'Approved').trim().toLowerCase()))];
     const firstNote = records.map((r) => String(r.Notes || '').trim()).find(Boolean) || '';
     const more = lines.length - 1;
-    return columns
+    const cells = columns
       .map((heading, i) => {
         const column = columnOf(heading);
         const editable = ['id', 'date', 'tentacle'].includes(column.kind) || column.shared;
@@ -316,7 +359,7 @@
         if (column.kind === 'id') content = component('inventory-total-id', { id: first[i], expanded, ink: INKS[tableName] });
         else if (column.shared) content = cellHtml(heading, first[i], first, group[0].index, true) + component('inventory-total-count', { text: '(' + lines.length + ' items)' });
         else if (editable) content = cellHtml(heading, first[i], first, group[0].index, true);
-        else if (column.name === 'Amount') content = moneyHtml(total);
+        else if (column.name === 'Amount') content = Math.abs(total) < 0.005 ? evenHtml(amounts) : moneyHtml(total);
         else if (['Type', 'Item', 'Quantity'].includes(column.name)) {
           // Closed, a single typed line's item shows; expanded, each line shows its own.
           if (!expanded && typed.length === 1) content = cellHtml(heading, lines[typed[0][1]][i], lines[typed[0][1]], group[typed[0][1]].index);
@@ -333,17 +376,18 @@
           content = expanded ? component('inventory-total-note', { text: 'Total of ' + lines.length + ' lines' }) : component('inventory-total-note', { note: firstNote ? md.inline(firstNote) : '', text: '(+ ' + more + ' more)' });
         }
         return component('label-cell', { key: editable ? String(i) : '', content });
-      })
-      .join('') + data.computed.map((c, i) => totalFigure(group, c, i)).join('');
+      });
+    return inOrder(cells, data.computed.map((c, i) => totalFigure(group, c, i)));
   }
 
   const lineRow = (index, className, first) =>
     component('label-row', {
       index,
       className,
-      cells:
-        data.rows[index].map((value, i) => component('label-cell', { key: String(i), content: cellHtml(data.columns[i], value, data.rows[index], index) })).join('') +
-        data.computed.map((c, i) => figureHtml(c.kind, data.figures[index] && data.figures[index].values[i], data.figures[index] && data.figures[index].incomplete, data.rows[index], warningOf(index, c))).join(''),
+      cells: inOrder(
+        data.rows[index].map((value, i) => component('label-cell', { key: String(i), content: cellHtml(data.columns[i], value, data.rows[index], index) })),
+        data.computed.map((c, i) => figureHtml(c.kind, data.figures[index] && data.figures[index].values[i], data.figures[index] && data.figures[index].incomplete, data.rows[index], warningOf(index, c)))
+      ),
       // Every line can be deleted. Add a line is on a group's first line only.
       actions: component('inventory-actions', { addLine: data.grouped && first, id: valueIn(data.rows[index], idColumn()), noun: data.noun }),
     });
@@ -360,14 +404,15 @@
       .map(({ estimate, n, row }) =>
         component('inventory-estimate-row', {
           title: (estimate.overdue ? 'Was expected on ' : 'Expected on ') + displayDate(estimate.due) + ', from ' + estimate.from,
-          cells: data.columns
-            .map((heading, i) => {
+          cells: inOrder(
+            data.columns.map((heading, i) => {
               const column = columnOf(heading);
               if (column.kind === 'id') return component('label-cell', { content: '' });
               if (column.name === 'Status') return component('label-cell', { content: component('inventory-status', { state: 'estimated', text: 'Estimated' }) });
               return component('label-cell', { content: cellHtml(heading, row[i], row, -1, true) });
-            })
-            .join(''),
+            }),
+            data.computed.map(() => component('label-cell', { content: '' }))
+          ),
           n,
           notes: estimate.values.Notes || '',
         })
@@ -408,6 +453,7 @@
       ? shown.groups
           .map((group, n) => {
             const start = !data.grouped || n === 0 ? '' : 'is-group-start';
+            if (data.ledgers) return ledgerRows(group[0].index, span);
             if (!collapses(group)) return group.map(({ index }, i) => lineRow(index, i ? 'is-group-line' : start, i === 0)).join('');
             const expanded = opened.has(groupKey(group[0].index));
             const id = valueIn(rows[group[0].index], idColumn());
@@ -423,6 +469,44 @@
       : component('label-no-rows', { span, message: rows.length ? 'Nothing matches the search or filters.' : '' }));
     contentEl.querySelector('.ms-count').textContent = shown.shown === shown.total ? String(shown.total) : shown.shown + ' of ' + shown.total;
     contentEl.querySelector('[data-pager]').innerHTML = shown.pages > 1 ? pagerHtml(shown) : '';
+  }
+
+  // ---------- a director's transactions ----------
+
+  // A director's row opens, like a transaction's total row, to list every transaction with a line
+  // for them, each with all its lines (such as a repayment and its bank fee). Their own lines are
+  // picked out, and each transaction links to it on Transactions.
+  const LEDGER_COLUMNS = ['Date Added', 'Transaction ID', 'Tentacle', 'Amount', 'Type', 'Item', 'Quantity', 'Status', 'Notes'];
+  function ledgerRows(index, span) {
+    const key = groupKey(index);
+    const expanded = opened.has(key);
+    const row = lineRow(index, ['inventory-total-row', expanded ? 'is-expanded' : ''].filter(Boolean).join(' '), true);
+    if (!expanded) return row;
+    const transactions = data.ledgers[key] || [];
+    const lines = transactions.flatMap((t) =>
+      t.lines.map((line, i) =>
+        component('inventory-ledger-line', {
+          className: [i === 0 ? 'is-group-start' : 'is-group-line', line.own ? 'is-own' : ''].filter(Boolean).join(' '),
+          cells: LEDGER_COLUMNS.map((h) => component('label-cell', { content: i && ['Date Added', 'Transaction ID'].includes(h) ? '' : ledgerCell(h, line) })).join(''),
+        })
+      )
+    );
+    return row + component('inventory-ledger', {
+      span,
+      head: LEDGER_COLUMNS.map((label) => component('label-head', { label })).join(''),
+      rows: lines.join('') || component('label-no-rows', { span: LEDGER_COLUMNS.length, message: 'No transactions for this director yet.' }),
+    });
+  }
+  function ledgerCell(heading, line) {
+    const value = String(line[heading] || '');
+    if (!value) return '';
+    if (heading === 'Date Added') return isStoredDate(value) ? escapeHtml(displayDate(value)) : md.inline(value);
+    if (heading === 'Transaction ID') return component('inventory-ref', { id: value, ink: INKS.transactions, href: 'inventory.html?table=transactions&id=' + encodeURIComponent(value) });
+    if (heading === 'Tentacle') return component('inventory-ref', { id: value, ink: INKS.tentacle, href: 'tentacle.html?id=' + encodeURIComponent(value) });
+    if (heading === 'Amount') return readNumber(value) === null ? md.inline(value) : moneyHtml(readNumber(value));
+    if (heading === 'Quantity') return readNumber(value) === null ? md.inline(value) : escapeHtml(rules.formatQuantity(readNumber(value)));
+    if (heading === 'Status') return component('inventory-status', { state: value.toLowerCase(), text: value });
+    return md.inline(value);
   }
 
   // Previous and Next, the first and last pages, and the two either side of this one.
@@ -481,7 +565,8 @@
   // A dropdown's choices for a column, given the rest of the row, or null for a text box. A
   // column that can be empty starts with a blank choice.
   function optionsFor(column, row) {
-    const all = column.kind === 'choice' ? column.choices.map((c) => ({ value: c, label: c })) : listFor(column, row);
+    // Transactions' Type also offers a Director-<ID> and RevSplit-<ID> for each director and share.
+    const all = column.linked && data.choices.types ? data.choices.types : column.kind === 'choice' ? column.choices.map((c) => ({ value: c, label: c })) : listFor(column, row);
     if (!all) return null;
     // A column for one Type of supplier, such as Materials' Supplier, offers only those. One
     // chosen before that isn't of that Type stays selectable (fieldHtml), so it isn't lost.
@@ -622,13 +707,14 @@
     const today = new Date();
     const todayText = displayDate([today.getFullYear(), String(today.getMonth() + 1).padStart(2, '0'), String(today.getDate()).padStart(2, '0')].join('-'));
     const row = element('inventory-new-row', {
-      cells: columns
-        .map((heading) => {
+      cells: inOrder(
+        columns.map((heading) => {
           const column = columnOf(heading);
           if (source && column.name === idName) return component('inventory-fixed-cell', { text: source[idName] });
           return component('inventory-new-cell', { field: fieldHtml(column, copied) });
-        })
-        .join(''),
+        }),
+        data.computed.map(() => component('inventory-new-cell', { field: '' }))
+      ),
     });
     const hint = element('catalog-new-hint', { span: columns.length + data.computed.length + 1 });
     const lines = source ? Array.from(body.querySelectorAll('tr[data-index]')).filter((tr) => valueIn(data.rows[Number(tr.dataset.index)], idName) === source[idName]) : [];

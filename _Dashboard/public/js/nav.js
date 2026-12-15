@@ -17,6 +17,8 @@
     ['materials', 'Materials'],
     ['suppliers', 'Suppliers'],
     ['recipes', 'Recipes'],
+    ['directors', 'Director accounts'],
+    ['revshares', 'Revenue shares'],
   ];
 
   // Groups are open until closed, and tentacles closed until opened.

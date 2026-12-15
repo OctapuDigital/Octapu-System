@@ -214,6 +214,8 @@
     materials: 'ink ink-material',
     recipes: 'ink ink-recipe',
     transactions: 'ink ink-transaction',
+    directors: 'ink ink-director',
+    revshares: 'ink ink-revshare',
   };
 
   // A release's row in its catalog.

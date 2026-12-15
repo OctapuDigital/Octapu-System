@@ -639,19 +639,21 @@ Each catalog is saved as a spreadsheet file in the `_Catalogs` folder, so you ca
 
 ## Keep track of your inventory and money
 
-Under **Finances & Inventory** in the left menu, after the **Financial Overview**, are five tables, each a spreadsheet file in your entity's `_Inventory` folder:
+Under **Finances & Inventory** in the left menu, after the **Financial Overview**, are seven tables, each a spreadsheet file in your entity's `_Inventory` folder:
 
 - **Transactions:** money and stock coming in and going out.
 - **Products:** what you make or sell, and which tentacle each belongs to.
 - **Materials:** what you buy to make things, and who supplies each.
 - **Suppliers:** who you buy from, with links to their shops. Each has a **Type**: **Material** for those you buy materials from, **Product** for those you buy finished products from, or **Service**, such as your web host. Only Material suppliers are offered on Materials, and only Product suppliers on Products. A transaction can name any supplier, in its **Supplier ID** column, and a transaction of several lines from different suppliers shows **Mixed** until you open it.
 - **Recipes:** what goes into each product, and how many of each.
+- **Director accounts:** money each director has lent the business or taken out of it.
+- **Revenue shares:** the share of a release's sales you owe someone, such as its artist.
 
 They only show while Finances & Inventory is switched on in Options.
 
 They work like a catalog. Select the plus button beside a table's title to add a row: the ID and today's date are filled in, and the boxes with a list, such as a material's supplier, offer what's already in the other tables. Press Return to save it and start another, and Escape when you're done. Double-click any value to change it, and use the minus button at the end of a row to delete it. Something another table uses, such as a supplier with materials, can't be deleted until nothing uses it.
 
-On **Transactions**, money in is a positive Amount and money out a negative one, such as `-34.32` for a delivery of materials. A positive Quantity is stock coming in, and a negative one stock going out, so selling one product is `-1`. Choose **Material** or **Product** as the Type to say what the line is for, or leave it blank for money only, such as postage. For money from downloads or streams, choose **Digital**, leaving Item and Quantity empty. **Release** lists the numbers in your catalogs: choose the one a sale is for, so it counts towards that release. For a payment that repeats, such as rent or a subscription, choose **Monthly** or **Annual** and name it in **Notes**, such as `Studio rent`, leaving Item and Quantity empty. Mark a line **Pending** until the money or the stock has actually arrived. A transaction can have several lines, such as a sale and its postage. A transaction like that is shown as one row with the total of its lines, the first note and "(+ 1 more)". Click the row to open it and see each line under the total; click it again to close it. The plus button on a transaction's row adds another line to it, and its minus button deletes the whole transaction, after asking. Once it's open, the minus button on a line deletes just that line. Recipes work the same way, with one line for each material or product a recipe uses: a recipe is shown as one row with its product, how many items it has and what it costs in all, and clicking it shows each item with its own cost.
+On **Transactions**, money in is a positive Amount and money out a negative one, such as `-34.32` for a delivery of materials. A positive Quantity is stock coming in, and a negative one stock going out, so selling one product is `-1`. Choose **Material** or **Product** as the Type to say what the line is for, or leave it blank for money only, such as postage. For money from downloads or streams, choose **Digital**, leaving Item and Quantity empty. **Release** lists the numbers in your catalogs: choose the one a sale is for, so it counts towards that release. For a payment that repeats, such as rent or a subscription, choose **Monthly** or **Annual** and name it in **Notes**, such as `Studio rent`, leaving Item and Quantity empty. Mark a line **Pending** until the money or the stock has actually arrived. A transaction can have several lines, such as a sale and its postage. A transaction like that is shown as one row with the total of its lines, the first note and "(+ 1 more)". If its lines cancel out, such as a fee you collect and pass straight on, the row shows the money that went through it in orange instead of £0, as it isn't income. Click the row to open it and see each line under the total; click it again to close it. The plus button on a transaction's row adds another line to it, and its minus button deletes the whole transaction, after asking. Once it's open, the minus button on a line deletes just that line. Recipes work the same way, with one line for each material or product a recipe uses: a recipe is shown as one row with its product, how many items it has and what it costs in all, and clicking it shows each item with its own cost.
 
 [[IMAGE#Screenshots/93-Transactions.png]]
 
@@ -672,6 +674,26 @@ Select **Financial Overview** to see the money in and out, your financial health
 [[IMAGE#Screenshots/95-FinancialReport.png]]
 
 **Top releases**, under the tentacles, shows the three releases from your catalogs that have made the most from sales, with their digital sales, physical sales and total income. A physical sale is an approved **Product** line with money coming in and stock going out, so a free promo copy doesn't count. If its Release is blank, it counts for the product's own number when that's in a catalog. A digital sale is an approved **Digital** line with money coming in and a Release.
+
+### Director accounts
+
+When a director puts their own money into the business, or takes some out, add them on **Director accounts**, then record the money on **Transactions** with the Type **Director-** followed by their ID, such as **Director-D001** (it's in the Type list), leaving Item and Quantity empty. Money they put in is a positive Amount, and money they take out a negative one.
+
+Each director shows what they've **Deposited** and **Withdrawn**, with the larger of the two in yellow, and their **Total owed**: what they've put in less what they've taken out, in orange until it's back to £0. While the business owes a director money, it's counted as pending money out on the Financial Overview; while a director owes the business, as pending money in. The Overview lists every director whose account isn't settled under **Directors**. Click a director to see every transaction that paid money in or out for them, newest first, with all the lines of each, such as a bank fee on a repayment; click again to close it. Select a transaction's ID to go to it on Transactions. In the example, Quacken lent the label £1,200 for the Deep Water pressing and has had £400 back, so £800 is still owed.
+
+[[IMAGE#Screenshots/98-DirectorAccounts.png]]
+
+### Revenue shares
+
+To share a release's sales with someone, add a row on **Revenue shares**: the release's **Catalog ID**, who it goes to (**Recipient**), and their **Physical Share** and **Digital Share** as percentages, such as `50%`. Its **Date Added** is when the deal starts, and an **Expiry Date**, if it has one, when it ends: only sales between the two count.
+
+Its **Earned** column is the recipient's share of each approved sale of that release, after taking off the sale's part of the costs in the same transaction, such as postage and card fees (lines with no Type or Release). So a £10 CD sold with £2 postage and £0.50 in fees earns a 50% share £3.75. A transaction with several releases shares its costs between them by how much each brought in. When you pay the recipient, add a transaction with the Type **RevSplit-** and the share's ID, such as **RevSplit-RS001**, and a negative Amount: it shows under **Paid**, and **Owed** (earned less paid, in orange until it's £0) counts as pending money out on the Financial Overview.
+
+[[IMAGE#Screenshots/99-RevenueShares.png]]
+
+On the Financial Overview, **Top releases** shows each release's revenue shares: what's been paid out, and what's still owed in yellow. In the example, The Tidepools have been paid in full for the first year of Shallows, and Coral Static are still owed part of their Static Bloom share.
+
+A director or revenue share with transactions can't be deleted. On Transactions, the **Directors** and **Rev shares** buttons show or hide their lines.
 
 If your Transactions file is from before the Release column, **Compatibility > Inventory** lists it, and **Fix issues** adds the column.
 
