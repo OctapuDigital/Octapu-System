@@ -20,13 +20,25 @@ const { incompatibleEvents, incompatibleProjects, incompatibleCoreFiles, incompa
 const { syncSummary } = require('./sync');
 const { collectToReview, waitingTasks, collectFlaggedSections, readLastReview, doneSinceReview } = require('./review');
 
-// The name of the logo in _Images/, whatever capitals it's written with, or null.
+// The name of the logo in _Images/, whatever capitals it's written with, or null. An SVG comes
+// first, as the menu can draw it in the theme's colours.
 async function findLogo() {
   try {
-    return (await fs.promises.readdir(SHARED_IMAGES_DIR)).find((name) => /^logo\.(png|jpe?g|gif|webp|svg)$/i.test(name)) || null;
+    const logos = (await fs.promises.readdir(SHARED_IMAGES_DIR)).filter((name) => /^logo\.(png|jpe?g|gif|webp|svg)$/i.test(name));
+    return logos.find((name) => /\.svg$/i.test(name)) || logos[0] || null;
   } catch (err) {
     if (err.code === 'ENOENT') return null;
     throw err;
+  }
+}
+
+// When the logo last changed, so the menu knows when its saved copy of an SVG is out of date.
+async function logoStamp(name) {
+  if (!name) return 0;
+  try {
+    return Math.round((await fs.promises.stat(path.join(SHARED_IMAGES_DIR, name))).mtimeMs);
+  } catch {
+    return 0;
   }
 }
 
@@ -37,8 +49,10 @@ async function collectNav() {
   const toReview = await collectToReview();
   const waiting = await waitingTasks();
   const help = await readIfExists(HELP_FILE);
+  const logo = await findLogo();
   return {
-    logo: await findLogo(),
+    logo,
+    logoStamp: await logoStamp(logo),
     helpUnread: help !== null && !splitHelp(help).read,
     tentacles: tentacleTree(tentacles),
     catalogs: await listCatalogs(),

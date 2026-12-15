@@ -22,7 +22,8 @@
   <label class="entity-select"><span class="visually-hidden">Entity</span><select data-entity-select>{{{options}}}</select></label>
 </template>
 
-<template name="nav-logo"><a class="nav-logo" href="./" title="Dashboard"><img src="{{{src}}}" alt="Logo"><span class="nav-brand">Octapu System</span></a></template>
+<!-- An SVG logo is drawn into the art span by nav.js (drawLogo), in the theme's colours. -->
+<template name="nav-logo"><a class="nav-logo" href="./" title="Dashboard">{{#if svg}}<span class="nav-logo-art" data-logo-art role="img" aria-label="Logo"></span>{{else}}<img src="{{{src}}}" alt="Logo">{{/if}}<span class="nav-brand">Octapu System</span></a></template>
 
 <template name="nav-group">
   <details class="nav-group" data-group="{{key}}"{{#if open}} open{{/if}}>

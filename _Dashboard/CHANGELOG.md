@@ -10,6 +10,8 @@ Released 2026-12-15
 - **Revenue shares:** a new page for the share of a release's sales owed to an artist or anyone else, with separate physical and digital percentages and optional start and end dates. Earned is worked out from each sale less its postage and fees, and payments are recorded with the Type `RevSplit-RS001`.
 - **Pending money:** what's still owed to or by directors and in revenue shares is added to the Financial Overview's pending totals, with a new Directors table and a Revenue shares column in Top releases.
 - **Transactions:** a transaction whose lines cancel each other out shows the money that went through it in orange, rather than a blank total.
+- **Financial health:** the Financial Overview also shows, in brackets, what your financial health would be once everything pending is settled.
+- **New logo:** the menu's logo is now a drawing in your theme's own colours, so it suits light and dark themes alike.
 
 ## 0.10.1
 

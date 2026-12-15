@@ -3,6 +3,7 @@
 'use strict';
 
 const http = require('http');
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { PRIORITIES, parseComponents, RECUR_VALUE, PROJECT_TYPES } = require('./todos');
@@ -627,7 +628,7 @@ async function route(req, res) {
     if (url.pathname.startsWith('/images/')) return serveImage(res, url.pathname, '/images/', at().IMAGES_DIR);
     if (url.pathname.startsWith('/shared-images/')) return serveImage(res, url.pathname, '/shared-images/', SHARED_IMAGES_DIR);
     // The tab and taskbar icon is public/favicon.ico, the app icon (dev/make-icons.js), as the
-    // menu's white logo disappears on light taskbars.
+    // menu's logo is drawn for the page's own theme and would vanish on some taskbars.
     return serveStatic(req, res, url.pathname);
   } catch (err) {
     console.error(err);
@@ -701,7 +702,20 @@ async function createMissingFolders() {
   await disk.mkdir(SHARED_IMAGES_DIR, { recursive: true });
   await copyIfMissing(path.join(DEFAULTS_DIR, '_Help_Guide.md'), HELP_FILE);
   await copyFolderIfMissing(path.join(DEFAULTS_DIR, 'Screenshots'), path.join(SHARED_IMAGES_DIR, 'Screenshots'));
-  if (!(await findLogo())) await copyIfMissing(path.join(DEFAULTS_DIR, 'Logo.png'), path.join(SHARED_IMAGES_DIR, 'Logo.png'));
+  await replaceOldLogo();
+  if (!(await findLogo())) await copyIfMissing(path.join(DEFAULTS_DIR, 'Logo.svg'), path.join(SHARED_IMAGES_DIR, 'Logo.svg'));
+}
+
+// The white Logo.png shipped before 0.11.0. Left exactly as shipped, it's removed so the themed
+// Logo.svg replaces it; a logo of the user's own (any other picture) is kept.
+const OLD_LOGO_HASH = '08d48a6a7de185d14a778de937b09a024961d6be11dcc1ee402fb742a2d70f7e';
+
+async function replaceOldLogo() {
+  const name = await findLogo();
+  if (!name || !/\.png$/i.test(name)) return;
+  const full = path.join(SHARED_IMAGES_DIR, name);
+  const hash = crypto.createHash('sha256').update(await fs.promises.readFile(full)).digest('hex');
+  if (hash === OLD_LOGO_HASH) await disk.unlink(full);
 }
 
 // Settles once the server is listening (with its address), or fails if it can't, so

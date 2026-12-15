@@ -237,7 +237,58 @@
       // The installed app can be stopped from here; a server started from a terminal can't.
       (window.PMS_APP ? component('nav-quit') : '') +
       (window.PMS_MULTI_USER && window.PMS_USER ? component('nav-user', { name: window.PMS_USER }) : '') +
-      (data.logo ? component('nav-logo', { src: 'shared-images/' + encodeURIComponent(data.logo) }) : '');
+      (data.logo ? component('nav-logo', { src: logoSrc(data.logo), svg: isSvg(data.logo) }) : '');
+    if (data.logo && isSvg(data.logo)) drawLogo(data.logo, data.logoStamp);
+  }
+
+  // ---------- logo ----------
+
+  // An SVG logo is drawn inside the page rather than as a picture, so it can take the theme's
+  // colours: black in the text colour and white in the menu's background. It goes in a shadow
+  // root so its own <style> can't reach the rest of the page. The recoloured text is kept for
+  // the browser session, so a new page draws it at once.
+  const LOGO_STORE = 'pms.logo';
+  const isSvg = (name) => /\.svg$/i.test(name);
+  const logoSrc = (name) => 'shared-images/' + encodeURIComponent(name);
+  const PAINT = /((?:fill|stroke|stop-color)\s*[:=]\s*["']?)(#000000|#000|black|#ffffff|#fff|white)\b/gi;
+  const themed = (svg) => svg.replace(PAINT, (all, before, colour) => before + (/^(#0|black)/i.test(colour) ? 'var(--text)' : 'var(--surface)'));
+  let logo = null;
+
+  function savedLogo(key) {
+    if (logo && logo.key === key) return logo.svg;
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(LOGO_STORE) || 'null');
+      if (saved && saved.key === key) return (logo = saved).svg;
+    } catch (_) {
+      // Nothing usable saved.
+    }
+    return null;
+  }
+
+  function paintLogo(svg) {
+    const host = root.querySelector('[data-logo-art]');
+    if (!host) return;
+    const shadow = host.shadowRoot || host.attachShadow({ mode: 'open' });
+    shadow.innerHTML = '<style>svg { display: block; width: auto; height: 100%; }</style>' + svg;
+  }
+
+  async function drawLogo(name, stamp) {
+    const key = name + '|' + (stamp || 0);
+    const saved = savedLogo(key);
+    if (saved) return paintLogo(saved);
+    try {
+      const response = await fetch(logoSrc(name), { cache: 'no-cache' });
+      if (!response.ok) return;
+      logo = { key, svg: themed(await response.text()) };
+      try {
+        sessionStorage.setItem(LOGO_STORE, JSON.stringify(logo));
+      } catch (_) {
+        // Too big to keep: it's fetched again next page.
+      }
+      paintLogo(logo.svg);
+    } catch (_) {
+      // No logo this time.
+    }
   }
 
   // Quit stops the installed app after asking, then says so in place of the page.

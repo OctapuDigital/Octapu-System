@@ -16,9 +16,16 @@
   const stockHtml = (n, warning) => component('inventory-stock', { text: quantity(n), warning });
   const pendingText = (n) => (n ? formatMoney(n) : '');
 
-  const total = (label, n, pending, kind) => component('fact', {
+  // withPending is the health once everything pending is settled, shown in brackets after it.
+  const total = (label, n, pending, kind, withPending) => component('fact', {
     label,
-    value: component('inventory-total', { text: money(n), out: (kind === 'out' || kind === 'health') && n <= -0.005, health: kind === 'health' && n >= 0.005, pending: pendingText(pending) }),
+    value: component('inventory-total', {
+      text: money(n),
+      out: (kind === 'out' || kind === 'health') && n <= -0.005,
+      health: kind === 'health' && n >= 0.005,
+      pending: pendingText(pending),
+      withPending: withPending === undefined ? '' : formatMoney(withPending),
+    }),
   });
 
   const head = (columns) => columns.map(([label, number]) => component('inventory-head', { label, number })).join('');
@@ -472,8 +479,10 @@
     latest = data;
     setDateFormat(data.dateFormat);
     const t = data.totals;
+    // Only worth the brackets when something is pending.
+    const settled = t.pendingIn || t.pendingOut ? Math.round((t.health + (t.pendingIn || 0) - (t.pendingOut || 0)) * 100) / 100 || 0 : undefined;
     contentEl.innerHTML = component('inventory-overview', {
-      facts: total('Money in', t.in, t.pendingIn) + total('Money out', t.out ? -t.out : 0, t.pendingOut ? -t.pendingOut : 0, 'out') + total('Financial health', t.health, 0, 'health'),
+      facts: total('Money in', t.in, t.pendingIn) + total('Money out', t.out ? -t.out : 0, t.pendingOut ? -t.pendingOut : 0, 'out') + total('Financial health', t.health, 0, 'health', settled),
       tentacles: table(
         [['Tentacle'], ['In', true], ['Out', true], ['Health', true], ['Pending in', true], ['Pending out', true], ['With sub-tentacles', true]],
         tentacleRows(data.tentacles),

@@ -1047,6 +1047,9 @@ li:hover > .row-menu-control .row-menu-button,
   max-width: 28px;
   max-height: 28px;
 }
+.nav-collapsed .nav-logo-art {
+  height: 24px;
+}
 /* The Todos rail keeps a todo icon and the count below the button, then each todo's status
    icon in the list's order. The icon and the rail only show while it's collapsed. */
 .todos-collapsed .sidebar > :not(.sidebar-head, .todo-rail),
@@ -1238,11 +1241,13 @@ li:hover > .row-menu-control .row-menu-button,
 }
 /* The logo and the name are dimmed and brightened together, so they always match. */
 .nav-logo img,
+.nav-logo-art,
 .nav-brand {
   opacity: 0.75;
   transition: opacity 0.15s;
 }
 .nav-logo:hover img,
+.nav-logo:hover .nav-logo-art,
 .nav-logo:hover .nav-brand {
   opacity: 1;
 }
@@ -1253,6 +1258,11 @@ li:hover > .row-menu-control .row-menu-button,
   max-width: 72px;
   max-height: 56px;
   filter: var(--logo-filter, none);
+}
+/* An SVG logo is drawn in the theme's own colours (nav.js drawLogo), so it needs no filter. */
+.nav-logo-art {
+  display: block;
+  height: 56px;
 }
 .nav-brand {
   color: var(--text);

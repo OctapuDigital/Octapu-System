@@ -134,7 +134,7 @@
 
 <template name="inventory-sales-count"> <span class="inventory-margin">{{text}}</span></template>
 
-<template name="inventory-total"><span class="inventory-money{{#if out}} is-out{{/if}}{{#if health}} is-health{{/if}}">{{text}}</span>{{#if pending}}<small class="inventory-pending">{{pending}} pending</small>{{/if}}</template>
+<template name="inventory-total"><span class="inventory-money{{#if out}} is-out{{/if}}{{#if health}} is-health{{/if}}">{{text}}</span>{{#if pending}}<small class="inventory-pending">{{pending}} pending</small>{{/if}}{{#if withPending}}<small class="inventory-pending" title="Financial health once every pending transaction and amount owed is settled">({{withPending}} including pending)</small>{{/if}}</template>
 
 <template name="inventory-table">
   <section class="card label-card catalog-card">
