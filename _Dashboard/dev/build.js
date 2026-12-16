@@ -63,25 +63,22 @@ const npmScript = (name) =>
   ]);
 
 // Octapu.exe shows the logo (packaging/windows/octapu.ico, from dev/make-icons.js) and its own
-// name and version rather than Node's. rcedit (MIT), which sets them, is fetched by npm into the
-// build's temporary folder and never ships. It runs before the app script goes in.
+// name and version rather than Node's. resedit (MIT, plain JavaScript), which sets them in
+// dev/exe-details.mjs, is fetched by npm into the build's temporary folder, at pinned versions,
+// and never ships. It runs before the app script goes in.
 function setWindowsIcon(program, work) {
-  step('Setting the icon and file details (rcedit, fetched by npm)');
+  step('Setting the icon and file details (resedit, fetched by npm)');
   const npmCli = npmScript('npm-cli.js');
-  const install = ['install', '--prefix', work, '--no-save', '--no-audit', '--no-fund', 'rcedit@4.0.1'];
+  const install = ['install', '--prefix', work, '--no-save', '--no-audit', '--no-fund', 'resedit@3.1.1', 'pe-library@2.0.3'];
   if (npmCli) run(process.execPath, [npmCli, ...install]);
   else run('npm', install, { shell: true });
-  const rcedit = path.join(work, 'node_modules', 'rcedit', 'bin', process.arch === 'arm64' ? 'rcedit-arm64.exe' : 'rcedit-x64.exe');
-  run(rcedit, [
+  run(process.execPath, [
+    path.join(__dirname, 'exe-details.mjs'),
     program,
-    '--set-icon', path.join(PACKAGING_DIR, 'windows', 'octapu.ico'),
-    '--set-version-string', 'ProductName', 'Octapu System',
-    '--set-version-string', 'FileDescription', 'Octapu System',
-    '--set-version-string', 'CompanyName', 'Octapu System',
-    '--set-version-string', 'OriginalFilename', PROGRAM,
-    '--set-version-string', 'InternalName', 'Octapu',
-    '--set-file-version', VERSION,
-    '--set-product-version', VERSION,
+    path.join(PACKAGING_DIR, 'windows', 'octapu.ico'),
+    VERSION,
+    PROGRAM,
+    path.join(work, 'node_modules'),
   ]);
 }
 

@@ -144,8 +144,8 @@ async function saveSetup(body) {
   const isMissing = (file) => missing.includes(`${path.basename(at().OPTIONS_DIR)}/${path.basename(file)}`);
   if (isMissing(at().OPTIONS_FILE)) {
     const text = newOptionsCsv({ dateFormat: body.dateFormat, roundup: DEFAULT_ROUNDUP_DAYS, projects: FALLBACK_PROJECT_DIRS });
+    // The project directory itself is made with the first project, not here.
     await disk.writeFile(at().OPTIONS_FILE, text, 'utf8');
-    await disk.mkdir(path.resolve(currentRoot(), FALLBACK_PROJECT_DIRS), { recursive: true });
   }
   if (isMissing(at().COLOURS_FILE)) await disk.copyFile(DEFAULT_COLOURS_FILE, at().COLOURS_FILE);
   if (fields.leader) {

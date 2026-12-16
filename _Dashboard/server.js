@@ -637,10 +637,12 @@ async function route(req, res) {
 }
 
 // Every folder the dashboard expects, and the Networking files its pages open. Anything
-// already there is left alone.
+// already there is left alone. Project directories aren't among them: they're whatever PROJECTS
+// names, made when the first project goes in (makeProject), as a folder made here under another
+// spelling (Projects beside PROJECTS) is a case clash for Syncthing.
 function requiredDirs(root) {
   const p = dataPaths(root);
-  return [p.NETWORKING_DIR, p.OPTIONS_DIR, p.TENTACLE_DIR, path.join(root, 'Projects'), p.TIME_MANAGEMENT_DIR, p.CATALOGS_DIR, p.INVENTORY_DIR, p.IMAGES_DIR];
+  return [p.NETWORKING_DIR, p.OPTIONS_DIR, p.TENTACLE_DIR, p.TIME_MANAGEMENT_DIR, p.CATALOGS_DIR, p.INVENTORY_DIR, p.IMAGES_DIR];
 }
 function starterFiles(root) {
   const p = dataPaths(root);

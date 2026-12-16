@@ -8,10 +8,10 @@ Released 2026-12-15
 
 - **Director accounts:** a new Finances page for money a director lends the business or takes out. Record it on Transactions with the Type `Director-D001`, and see what each has deposited, withdrawn and is still owed. Click a director to list their transactions.
 - **Revenue shares:** a new page for the share of a release's sales owed to an artist or anyone else, with separate physical and digital percentages and optional start and end dates. Earned is worked out from each sale less its postage and fees, and payments are recorded with the Type `RevSplit-RS001`.
-- **Pending money:** what's still owed to or by directors and in revenue shares is added to the Financial Overview's pending totals, with a new Directors table and a Revenue shares column in Top releases.
+- **Pending money:** what's still owed to or by directors and in revenue shares is added to the Financial Overview's pending totals, with a new Directors table and a Revenue shares column in Top releases. The financial health also shows, in brackets, what it would be once everything pending is settled.
 - **Transactions:** a transaction whose lines cancel each other out shows the money that went through it in orange, rather than a blank total.
-- **Financial health:** the Financial Overview also shows, in brackets, what your financial health would be once everything pending is settled.
 - **New logo:** the menu's logo is now a drawing in your theme's own colours, so it suits light and dark themes alike.
+- **Project folders:** the dashboard no longer makes a `Projects` folder by itself. A project directory is made when you create its first project, under the name in Options, so it can't clash with one you've spelt differently.
 
 ## 0.10.1
 
