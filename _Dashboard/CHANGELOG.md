@@ -2,6 +2,14 @@
 
 The broad changes in each version, newest first. The Help Guide and the README describe everything in full.
 
+## 0.11.1
+
+Released 2026-12-17
+
+- **Project folders:** the dashboard no longer makes a `Projects` folder when it starts or when you switch entity. A project directory is made when you create its first project, under the name in Options, so it can't clash with a folder spelt differently (such as `PROJECTS`), which Syncthing reported as an error.
+- **Tidying up:** an empty `Projects` folder made by an earlier version isn't removed for you. Delete it on one computer once every computer has this version, and Syncthing passes the deletion on.
+- **Windows program:** the icon and version details on `Octapu.exe` are now set with a tool that's still supported, as the old one was retired.
+
 ## 0.11.0
 
 Released 2026-12-15
@@ -11,7 +19,6 @@ Released 2026-12-15
 - **Pending money:** what's still owed to or by directors and in revenue shares is added to the Financial Overview's pending totals, with a new Directors table and a Revenue shares column in Top releases. The financial health also shows, in brackets, what it would be once everything pending is settled.
 - **Transactions:** a transaction whose lines cancel each other out shows the money that went through it in orange, rather than a blank total.
 - **New logo:** the menu's logo is now a drawing in your theme's own colours, so it suits light and dark themes alike.
-- **Project folders:** the dashboard no longer makes a `Projects` folder by itself. A project directory is made when you create its first project, under the name in Options, so it can't clash with one you've spelt differently.
 
 ## 0.10.1
 

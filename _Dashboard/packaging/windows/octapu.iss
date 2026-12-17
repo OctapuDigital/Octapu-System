@@ -2,7 +2,7 @@
 ; https://jrsoftware.org/isinfo.php). It installs for the current user, so it doesn't need an
 ; administrator, and adds Start-menu (and, if chosen, desktop) shortcuts and an uninstaller.
 ; Uninstalling removes the program only: the data folder is never touched.
-;   iscc /DVersion=0.11.0 /DSource=<dist\Octapu-System-...-windows-x64> octapu.iss
+;   iscc /DVersion=0.11.1 /DSource=<dist\Octapu-System-...-windows-x64> octapu.iss
 
 #ifndef Version
   #define Version "0.0.0"
